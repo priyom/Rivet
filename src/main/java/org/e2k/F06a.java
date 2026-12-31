@@ -145,6 +145,9 @@ public class F06a extends FSK2001000 {
 		// First 11 bits after the sync sequence are the frame index.
 		int frameIndex = (frame[4] << 3) | ((frame[5] & 224) >> 5);
 
+		// If the block has errors try to repair it.
+		if (!checkCRC(frame)) frame = repairBlock(frame);
+
 		// Extract the 128 bits of data contained in the frame and verify the CRC.
 		int[] data = extractData(frame);
 		boolean isValid = checkCRC(frame);

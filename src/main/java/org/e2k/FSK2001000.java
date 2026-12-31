@@ -39,6 +39,7 @@ public class FSK2001000 extends FSK {
 	protected int bitsSinceLastBlockHeader=0;
 	protected int messageTotalBlockCount=0;
 	protected CRC crcCalculator;
+	protected F06ECC eccCorrector;
 	protected int txType;
 
 	public FSK2001000 (Rivet tapp,int baud)	{
@@ -46,6 +47,7 @@ public class FSK2001000 extends FSK {
 		theApp=tapp;
 		circularBitSet.setTotalLength(288);
 		crcCalculator = new CRC(16, 0x1021, 0xffff, 0xffff, true, true);
+		eccCorrector = new F06ECC();
 	}
 
 	public void setBaudRate(int baudRate) {
@@ -305,6 +307,9 @@ public class FSK2001000 extends FSK {
 		// First 11 bits after the sync sequence are the frame index.
 		int frameIndex = (frame[4] << 3) | ((frame[5] & 224) >> 5);
 
+		// If the block has errors try to repair it.
+		if (!checkCRC(frame)) frame = repairBlock(frame);
+
 		// Extract the 128 bits of data contained in the frame and verify the CRC.
 		int[] data = extractData(frame);
 		boolean isValid = checkCRC(frame);
@@ -389,6 +394,13 @@ public class FSK2001000 extends FSK {
 	protected boolean checkCRC(int[] frame) {
 		int crc = ((frame[17] << 12) & 0xffff) | ((frame[19] << 8) & 0xfff) | ((frame[21] << 4) & 0xff) | (frame[23] & 0xf);
 		return crc == crcCalculator.compute(extractData(frame));
+	}
+
+	// Try to repair a block using the ECC. If this doesn't lead to a correct CRC the original block is returned.
+	protected int[] repairBlock(int[] frame) {
+		int[] repairedFrame = eccCorrector.repair(frame);
+		if (repairedFrame == null || !checkCRC(repairedFrame)) return frame;
+		return repairedFrame;
 	}
 
 	// Check if this is a divider block
