@@ -145,28 +145,9 @@ public class F06a extends FSK2001000 {
 		// First 11 bits after the sync sequence are the frame index.
 		int frameIndex = (frame[4] << 3) | ((frame[5] & 224) >> 5);
 
-		// Extract the 128 bits of data contained in the frame.
-		int[] data = new int[16];
-		data[0] = (frame[6] & 0xf0) | ((frame[8] >> 4) & 0x0f);
-		data[1] = (frame[10] & 0xf0) | ((frame[12] >> 4) & 0x0f);
-		data[2] = (frame[14] & 0xf0) | ((frame[16] >> 4) & 0x0f);
-		data[3] = (frame[18] & 0xf0) | ((frame[20] >> 4) & 0x0f);
-		data[4] = (frame[22] & 0xf0) | (frame[6] & 0x0f);
-		data[5] = ((frame[8] << 4) & 0xf0) | (frame[10] & 0x0f);
-		data[6] = ((frame[12] << 4) & 0xf0) | (frame[14] & 0x0f);
-		data[7] = ((frame[16] << 4) & 0xf0) | (frame[18] & 0x0f);
-		data[8] = ((frame[20] << 4) & 0xf0) | (frame[22] & 0x0f);
-		data[9] = (frame[7] & 0xf0) | ((frame[9] >> 4) & 0x0f);
-		data[10] = (frame[11] & 0xf0) | ((frame[13] >> 4) & 0x0f);
-		data[11] = (frame[15] & 0xf0) | ((frame[17] >> 4) & 0x0f);
-		data[12] = (frame[19] & 0xf0) | ((frame[21] >> 4) & 0x0f);
-		data[13] = (frame[23] & 0xf0) | (frame[7] & 0x0f);
-		data[14] = ((frame[9] << 4) & 0xf0) | (frame[11] & 0x0f);
-		data[15] = ((frame[13] << 4) & 0xf0) | (frame[15] & 0x0f);
-
-		// Extract the 16-bit CRC and verify it.
-		int crc = ((frame[17] << 12) & 0xffff) | ((frame[19] << 8) & 0xfff) | ((frame[21] << 4) & 0xff) | (frame[23] & 0xf);
-		boolean isValid = crc == crcCalculator.compute(data);
+		// Extract the 128 bits of data contained in the frame and verify the CRC.
+		int[] data = extractData(frame);
+		boolean isValid = checkCRC(frame);
 
 		// Info frame, sent as frames #0, #16, #32, #48, ...
 		if (frameIndex % 16 == 0) {
