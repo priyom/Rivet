@@ -39,6 +39,7 @@ public class FSK2001000 extends FSK {
 	protected int bitsSinceLastBlockHeader=0;
 	protected int messageTotalBlockCount=0;
 	protected CRC crcCalculator;
+	protected F06ECC eccCorrector;
 	protected int txType;
 
 	public FSK2001000 (Rivet tapp,int baud)	{
@@ -46,6 +47,7 @@ public class FSK2001000 extends FSK {
 		theApp=tapp;
 		circularBitSet.setTotalLength(288);
 		crcCalculator = new CRC(16, 0x1021, 0xffff, 0xffff, true, true);
+		eccCorrector = new F06ECC();
 	}
 
 	public void setBaudRate(int baudRate) {
@@ -305,28 +307,12 @@ public class FSK2001000 extends FSK {
 		// First 11 bits after the sync sequence are the frame index.
 		int frameIndex = (frame[4] << 3) | ((frame[5] & 224) >> 5);
 
-		// Extract the 128 bits of data contained in the frame.
-		int[] data = new int[16];
-		data[0] = (frame[6] & 0xf0) | ((frame[8] >> 4) & 0x0f);
-		data[1] = (frame[10] & 0xf0) | ((frame[12] >> 4) & 0x0f);
-		data[2] = (frame[14] & 0xf0) | ((frame[16] >> 4) & 0x0f);
-		data[3] = (frame[18] & 0xf0) | ((frame[20] >> 4) & 0x0f);
-		data[4] = (frame[22] & 0xf0) | (frame[6] & 0x0f);
-		data[5] = ((frame[8] << 4) & 0xf0) | (frame[10] & 0x0f);
-		data[6] = ((frame[12] << 4) & 0xf0) | (frame[14] & 0x0f);
-		data[7] = ((frame[16] << 4) & 0xf0) | (frame[18] & 0x0f);
-		data[8] = ((frame[20] << 4) & 0xf0) | (frame[22] & 0x0f);
-		data[9] = (frame[7] & 0xf0) | ((frame[9] >> 4) & 0x0f);
-		data[10] = (frame[11] & 0xf0) | ((frame[13] >> 4) & 0x0f);
-		data[11] = (frame[15] & 0xf0) | ((frame[17] >> 4) & 0x0f);
-		data[12] = (frame[19] & 0xf0) | ((frame[21] >> 4) & 0x0f);
-		data[13] = (frame[23] & 0xf0) | (frame[7] & 0x0f);
-		data[14] = ((frame[9] << 4) & 0xf0) | (frame[11] & 0x0f);
-		data[15] = ((frame[13] << 4) & 0xf0) | (frame[15] & 0x0f);
+		// If the block has errors try to repair it.
+		if (!checkCRC(frame)) frame = repairBlock(frame);
 
-		// Extract the 16-bit CRC and verify it.
-		int crc = ((frame[17] << 12) & 0xffff) | ((frame[19] << 8) & 0xfff) | ((frame[21] << 4) & 0xff) | (frame[23] & 0xf);
-		boolean isValid = crc == crcCalculator.compute(data);
+		// Extract the 128 bits of data contained in the frame and verify the CRC.
+		int[] data = extractData(frame);
+		boolean isValid = checkCRC(frame);
 
 		// Info frame, sent as frames #0, #16, #32, #48, ...
 		if (frameIndex % 16 == 0) {
@@ -380,6 +366,41 @@ public class FSK2001000 extends FSK {
 		bitCount=0;
 		bitsSinceLastBlockHeader=0;
 		blockCount++;
+	}
+
+	// Extract the 128 bits of data contained in the frame.
+	protected int[] extractData(int[] frame) {
+		int[] data = new int[16];
+		data[0] = (frame[6] & 0xf0) | ((frame[8] >> 4) & 0x0f);
+		data[1] = (frame[10] & 0xf0) | ((frame[12] >> 4) & 0x0f);
+		data[2] = (frame[14] & 0xf0) | ((frame[16] >> 4) & 0x0f);
+		data[3] = (frame[18] & 0xf0) | ((frame[20] >> 4) & 0x0f);
+		data[4] = (frame[22] & 0xf0) | (frame[6] & 0x0f);
+		data[5] = ((frame[8] << 4) & 0xf0) | (frame[10] & 0x0f);
+		data[6] = ((frame[12] << 4) & 0xf0) | (frame[14] & 0x0f);
+		data[7] = ((frame[16] << 4) & 0xf0) | (frame[18] & 0x0f);
+		data[8] = ((frame[20] << 4) & 0xf0) | (frame[22] & 0x0f);
+		data[9] = (frame[7] & 0xf0) | ((frame[9] >> 4) & 0x0f);
+		data[10] = (frame[11] & 0xf0) | ((frame[13] >> 4) & 0x0f);
+		data[11] = (frame[15] & 0xf0) | ((frame[17] >> 4) & 0x0f);
+		data[12] = (frame[19] & 0xf0) | ((frame[21] >> 4) & 0x0f);
+		data[13] = (frame[23] & 0xf0) | (frame[7] & 0x0f);
+		data[14] = ((frame[9] << 4) & 0xf0) | (frame[11] & 0x0f);
+		data[15] = ((frame[13] << 4) & 0xf0) | (frame[15] & 0x0f);
+		return data;
+	}
+
+	// Extract the 16-bit CRC and verify it.
+	protected boolean checkCRC(int[] frame) {
+		int crc = ((frame[17] << 12) & 0xffff) | ((frame[19] << 8) & 0xfff) | ((frame[21] << 4) & 0xff) | (frame[23] & 0xf);
+		return crc == crcCalculator.compute(extractData(frame));
+	}
+
+	// Try to repair a block using the ECC. If this doesn't lead to a correct CRC the original block is returned.
+	protected int[] repairBlock(int[] frame) {
+		int[] repairedFrame = eccCorrector.repair(frame);
+		if (repairedFrame == null || !checkCRC(repairedFrame)) return frame;
+		return repairedFrame;
 	}
 
 	// Check if this is a divider block
