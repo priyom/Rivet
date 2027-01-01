@@ -142,8 +142,10 @@ public class F06a extends FSK2001000 {
 			return;
 		}
 
-		// First 11 bits after the sync sequence are the frame index.
-		int frameIndex = (frame[4] << 3) | ((frame[5] & 224) >> 5);
+		// First 11 bits after the sync sequence are the frame index, followed by 5 check bits.
+		// If they don't match, the index may still be wrong after the repair, so mark it with a question mark.
+		int frameIndex = eccCorrector.getIndex(frame);
+		String indexText = frameIndex + (eccCorrector.isIndexValid(frame) ? "" : "?");
 
 		// If the block has errors try to repair it.
 		if (!checkCRC(frame)) frame = repairBlock(frame);
@@ -157,7 +159,7 @@ public class F06a extends FSK2001000 {
 			int frameCount = (data[0] << 3) | (data[1] >> 5);
 			int messageCount = data[1] & 0x1f;
 			if (messageCount > 7) isValid = false; //There cannot be more than 7 messages in F06
-			theApp.writeLine(String.format("[#%d] [INFO] %d blocks, %d message(s) | CRC %s", frameIndex, frameCount, messageCount, isValid ? "OK" : "ERROR"), isValid ? Color.BLUE : Color.RED, theApp.boldFont);
+			theApp.writeLine(String.format("[#%s] [INFO] %d blocks, %d message(s) | CRC %s", indexText, frameCount, messageCount, isValid ? "OK" : "ERROR"), isValid ? Color.BLUE : Color.RED, theApp.boldFont);
 			if (isValid){
 				theApp.writeLine(String.format("[INFO] %s", processMetadataBlock(data)), Color.BLUE, theApp.boldFont);
 			} 
@@ -179,11 +181,11 @@ public class F06a extends FSK2001000 {
 		if (txType == 0) {
 			//Print header blocks
             if (isHeaderBlock(frameIndex)){
-				theApp.writeLine(String.format("[#%d] [INFO] File named %s, size %d bytes | CRC %s", frameIndex, getF06aFilename(data), getFileSize(data), isValid ? "OK" : "ERROR"), isValid ? Color.BLUE : Color.RED, theApp.boldFont);
+				theApp.writeLine(String.format("[#%s] [INFO] File named %s, size %d bytes | CRC %s", indexText, getF06aFilename(data), getFileSize(data), isValid ? "OK" : "ERROR"), isValid ? Color.BLUE : Color.RED, theApp.boldFont);
 				return;
 			}
 			else if (isHeaderBlock(frameIndex - 1)){
-                theApp.writeLine(String.format("[#%d] [INFO] CRC of file contents: 0x%02x%02x%02x%02x. File contents now follow... | CRC %s", frameIndex, data[0], data[1], data[2], data[3], isValid ? "OK" : "ERROR"), isValid ? Color.BLUE : Color.RED, theApp.boldFont);
+                theApp.writeLine(String.format("[#%s] [INFO] CRC of file contents: 0x%02x%02x%02x%02x. File contents now follow... | CRC %s", indexText, data[0], data[1], data[2], data[3], isValid ? "OK" : "ERROR"), isValid ? Color.BLUE : Color.RED, theApp.boldFont);
             }
 				
 			String contents = "";
@@ -196,11 +198,11 @@ public class F06a extends FSK2001000 {
 				contents = processF06aBinary(data, frameIndex, isValid);
 			}
 			//Print normal block
-			theApp.writeLine(String.format("[#%d] %s | CRC %s", frameIndex, contents, isValid ? "OK" : "ERROR"), isValid ? Color.BLACK : Color.RED, theApp.boldMonospaceFont);
+			theApp.writeLine(String.format("[#%s] %s | CRC %s", indexText, contents, isValid ? "OK" : "ERROR"), isValid ? Color.BLACK : Color.RED, theApp.boldMonospaceFont);
 		}
 			
 		else if (txType == 1) {
-			theApp.writeLine(String.format("[#%d] %c%c%c%c%c%c%c%c%c%c%c%c%c%c%c%c | CRC %s", frameIndex, data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7], data[8], data[9], data[10], data[11], data[12], data[13], data[14], data[15], isValid ? "OK" : "ERROR"), isValid ? Color.BLACK : Color.RED, theApp.boldMonospaceFont);
+			theApp.writeLine(String.format("[#%s] %c%c%c%c%c%c%c%c%c%c%c%c%c%c%c%c | CRC %s", indexText, data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7], data[8], data[9], data[10], data[11], data[12], data[13], data[14], data[15], isValid ? "OK" : "ERROR"), isValid ? Color.BLACK : Color.RED, theApp.boldMonospaceFont);
 		} 
 
 		bitCount=0;

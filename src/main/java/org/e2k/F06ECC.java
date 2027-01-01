@@ -30,6 +30,10 @@ public class F06ECC {
 	private static final int MAX_ERRORS = 3;
 	private static final int PAYLOAD_START = 6;
 
+	// The 5 check bits of the block index are the XOR of one of these values for every index bit that is set, starting with bit 1.
+	// The values for the bits 512 and 1024 are not known.
+	private static final int[] INDEX_CHECK_VALUES = {19, 21, 25, 22, 30, 24, 17, 18, 20};
+
 	private int[] exp = new int[FIELD_ORDER];
 	private int[] log = new int[FIELD_ORDER + 1];
 
@@ -57,6 +61,45 @@ public class F06ECC {
 			writeCodeword(repairedFrame, i, codeword);
 		}
 		return repairedFrame;
+	}
+
+	// Returns the block index. If its check bits show that a single bit is wrong, that bit is repaired.
+	// With more wrong bits the result can still be wrong. That's why a data block is never turned into an info block (#0, #16, ...),
+	// because this would hide its data.
+	public int getIndex(int[] frame) {
+		int index = readIndex(frame);
+		if (index >> INDEX_CHECK_VALUES.length != 0) {
+			return index;
+		}
+		int difference = getIndexCheck(index) ^ (frame[5] & 0x1f);
+		for (int i = 0; i < INDEX_CHECK_VALUES.length; ++i) {
+			if (difference == INDEX_CHECK_VALUES[i]) {
+				int repairedIndex = index ^ (1 << i);
+				return (repairedIndex % 16 == 0 && index % 16 != 0) ? index : repairedIndex;
+			}
+		}
+		return index;
+	}
+
+	// Returns true if the block index was received with the correct check bits.
+	public boolean isIndexValid(int[] frame) {
+		int index = readIndex(frame);
+		return index >> INDEX_CHECK_VALUES.length == 0 && getIndexCheck(index) == (frame[5] & 0x1f);
+	}
+
+	// The block index is sent as 11 bits, followed by the 5 check bits.
+	private int readIndex(int[] frame) {
+		return (frame[4] << 3) | (frame[5] >> 5);
+	}
+
+	private int getIndexCheck(int index) {
+		int check = 0;
+		for (int i = 0; i < INDEX_CHECK_VALUES.length; ++i) {
+			if ((index & (1 << i)) != 0) {
+				check ^= INDEX_CHECK_VALUES[i];
+			}
+		}
+		return check;
 	}
 
 	private int[] readCodeword(int[] frame, int number) {
